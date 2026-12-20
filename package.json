@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite --port 5174 --strictPort --host 127.0.0.1",
     "build": "vite build",
-    "test": "node --test"
+    "test": "node --test",
+    "chain": "node tools/chain.mjs",
+    "compile": "node tools/compile.mjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",
@@ -14,10 +16,19 @@
     "jspdf": "^4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "three": "^0.180.0"
+    "three": "^0.180.0",
+    "viem": "^2.58.14"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.3.1",
+    "solc": "0.8.39",
     "vite": "^8.4.4"
+  },
+  "optionalDependencies": {
+    "@foundry-rs/anvil-darwin-amd64": "^1.7.1",
+    "@foundry-rs/anvil-darwin-arm64": "^1.7.1",
+    "@foundry-rs/anvil-linux-amd64": "^1.7.1",
+    "@foundry-rs/anvil-linux-arm64": "^1.7.1",
+    "@foundry-rs/anvil-win32-amd64": "^1.7.1"
   }
 }

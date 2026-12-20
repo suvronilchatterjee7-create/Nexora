@@ -3,6 +3,7 @@ import { useEffect, useReducer, useRef, useState } from "react"
 import { addPropertyControls, ControlType, RenderTarget } from "framer"
 import { Market, mountMarket, loadThree, skyAt, LABEL_CSS, GOODS, STYLES, nameProblem } from "./NexoraEngine.tsx"
 import { CheatIcon } from "./LiveMarket.tsx"
+import WalletPanel, { Proof } from "./WalletPanel.tsx"
 import BankPanel, { dayOf, entryFor } from "./BankPanel.tsx"
 
 const INK = "#0B2F63"
@@ -35,6 +36,7 @@ const CSS = `${LABEL_CSS}
 .nx-lines li{display:grid;grid-template-columns:1fr 64px 34px;gap:2px 12px;align-items:center;padding:11px 0;border-bottom:2px dashed #DCEBFA;animation:nx-print .4s ease-out}
 @keyframes nx-print{from{transform:translateY(-14px);opacity:0}}
 .nx-lines b{font-weight:600}.nx-lines small{grid-column:1/2;font-size:14px;color:#3F5C82}.nx-lines em{font:800 20px "Bricolage Grotesque",sans-serif;font-variant-numeric:tabular-nums;text-align:right}
+.nx-lines .nx-proof{grid-column:1/4;display:flex;flex-wrap:wrap;gap:2px 16px}.nx-proof a{color:#1A5FBC;font-weight:600;text-underline-offset:3px}
 .nx-stamp{grid-column:2/4;font-size:14px;font-weight:700;text-align:right}.nx-stamp.ok{color:#1A5FBC}.nx-stamp.bad{color:#C9302A}
 .nx-act{display:flex;gap:8px;margin:14px 0 8px}.nx-act button{all:unset;box-sizing:border-box;flex:1;cursor:pointer;padding:11px 6px;border-radius:8px;box-shadow:inset 0 0 0 2px ${INK};text-align:center;font-weight:600;font-size:15px}.nx-act button:hover{background:#E3F3FF}.nx-act button:disabled{opacity:.5;cursor:default}.nx-act button:focus-visible{outline:3px solid #2170D9;outline-offset:2px}
 .nx-heard{position:absolute;z-index:4;left:420px;bottom:34px;max-width:min(520px,calc(100% - 1020px));font:600 22px/1.3 "Bricolage Grotesque",sans-serif;margin:0}.nx-heard span{display:block;font:600 15px "Hanken Grotesk",sans-serif;margin-bottom:2px}
@@ -51,6 +53,7 @@ const CSS = `${LABEL_CSS}
 .nx-foot{flex:none;display:flex;flex-wrap:wrap;gap:8px;background:#fff;padding:10px 26px 12px;border-top:2px dashed #A9C6E2}.nx-foot .nx-tool{flex:1}.nx-msg{flex-basis:100%;margin:2px 0 0;font-size:14px;font-weight:600}
 .nx-sell .nx-watch{padding:15px 26px;font-size:18px}
 @container (max-width:1260px){.nx.watch .nx-follow{display:none}}
+.nx-think{margin:8px 0 0;font-size:14px;font-weight:400;line-height:1.4;color:#3F5C82}.nx-think button{all:unset;cursor:pointer;margin-left:8px;color:#1A5FBC;font-weight:600;text-decoration:underline;text-underline-offset:3px}.nx-think button:focus-visible{outline:3px solid #2170D9}
 .nx-out{all:unset;pointer-events:auto;cursor:pointer;font-weight:600;font-size:15px;padding:8px 4px;white-space:nowrap}.nx-out:hover{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:5px}.nx-out:focus-visible{outline:3px solid #2170D9}
 @container (max-width:1040px){.nx-follow{display:none}}
 @container (max-width:1240px){.nx-heard{display:none}}
@@ -75,10 +78,24 @@ const stamp = (d) => (d.result === "Paid" ? ["Paid", "ok"] : d.result === "Refun
 const Seg = ({ label, options, value, onChange, disabled }) => <div className="nx-seg" role="group" aria-label={label}>{options.map(([v, t]) => <button type="button" key={v} aria-pressed={value === v} disabled={disabled} onClick={() => onChange(v)}>{t}</button>)}</div>
 const Slide = ({ label, o, set, k, min, max, step = 1, show = (v) => v }) => <label className="nx-f"><span>{label}<output>{show(o[k])}</output></span><input type="range" min={min} max={max} step={step} value={o[k]} onChange={(e) => set({ [k]: Number(e.target.value) })} /></label>
 
-function Slip({ m, o, set, start, again, refresh, tools }) {
+// Who does the haggling: the AI model on this laptop, or the written rules.
+function Thinking({ mode, brain, onMode }) {
+  const s = brain?.status
+  return (
+    <div className="nx-f">Who does the haggling<Seg label="Who does the haggling" options={[["ai", "AI model"], ["rules", "Written rules"]]} value={mode} onChange={onMode} />
+      {mode === "ai" && <p className="nx-think" role="status">{s === "ready" ? `Every agent is ready to haggle with ${brain.model}.`
+        : s === "loading" ? `Loading ${brain.model}, which can take a minute. Agents follow written rules until then.`
+        : s === "offline" ? "Ollama is not running, so agents will follow written rules." : s === "no-model" ? "Ollama has no suitable model, so agents will follow written rules." : "Looking for the AI model on this laptop."}
+        {(s === "offline" || s === "no-model") && <button type="button" onClick={() => brain.check()}>Look again</button>}</p>}
+    </div>
+  )
+}
+
+function Slip({ m, o, set, start, again, refresh, tools, thinking }) {
   const y = m.you, buy = m.role === "buyer", ready = m.phase === "ready", done = m.phase === "done"
   const mine = m.deals.filter((d) => (buy ? d.buyerId : d.sellerId) === "you").slice().reverse()
   const now = buy ? y.spent : y.earned, goal = buy ? y.orders.budget : y.goal
+  const moves = mine.reduce((n, d) => n + (d.ai?.mine ?? 0), 0), model = mine.find((d) => d.ai)?.ai.model
   const act = (f) => () => { f(); refresh() }
   return (
     <section className="nx-slip" aria-label={buy ? "Your agent’s orders and receipt" : "Your stall’s orders and receipt"}>
@@ -98,6 +115,7 @@ function Slip({ m, o, set, start, again, refresh, tools }) {
           <Slide label="Asking price" k="ask" min={5} max={60} {...{ o, set }} />
           <Slide label="Lowest you’ll take" k="floor" min={1} max={o.ask} {...{ o, set }} />
         </>}
+        {ready && thinking && <Thinking {...thinking} />}
         {ready && nameProblem(o.agentName) && <p role="alert" style={{ margin: "18px 0 0", fontWeight: 600, color: "#C9302A" }}>{nameProblem(o.agentName)}</p>}
         {ready && <button type="button" className="nx-go" disabled={!!nameProblem(o.agentName)} onClick={start}>{buy ? `Send ${y.name} shopping` : `Open ${y.name}’s stall`}</button>}
         {!ready && <>
@@ -111,7 +129,8 @@ function Slip({ m, o, set, start, again, refresh, tools }) {
               <button type="button" disabled={m.stopping || !!m.ending} onClick={act(() => m.stop())}>{m.stopping ? "Finishing" : "End run"}</button>
             </div>
           )}
-          {mine.length > 0 && <ul className="nx-lines">{mine.map((d) => { const [t, c] = stamp(d); return <li key={d.id}><b>{d.goods}</b><Spark d={d} /><em>{d.agreed ?? ""}</em><small>{buy ? `from ${d.seller}` : `to ${d.buyer}`}, asked {d.asked}</small><span className={`nx-stamp ${c}`}>{t}</span></li> })}</ul>}
+          {moves > 0 && <p className="nx-think">{model} decided {moves} of {y.name}’s bargaining moves.</p>}
+          {mine.length > 0 && <ul className="nx-lines">{mine.map((d) => { const [t, c] = stamp(d); return <li key={d.id}><b>{d.goods}</b><Spark d={d} /><em>{d.agreed ?? ""}</em><small>{buy ? `from ${d.seller}` : `to ${d.buyer}`}, asked {d.asked}</small><span className={`nx-stamp ${c}`}>{t}</span>{(d.proof?.lock?.hash || d.proof?.settle?.hash) && <small className="nx-proof">{d.proof.lock?.hash && <Proof explorer={d.proof.explorer} hash={d.proof.lock.hash}>Payment</Proof>}{d.proof.settle?.hash && <Proof explorer={d.proof.explorer} hash={d.proof.settle.hash}>{d.result === "Refunded" ? "Refund" : "Release"}</Proof>}</small>}</li> })}</ul>}
         </>}
       </div>
       {tools && <div className="nx-foot">{tools}</div>}
@@ -223,20 +242,33 @@ export default function NexoraApp(props) {
   useEffect(() => {
     if (still) return
     let last = performance.now()
-    const a = setInterval(() => { const now = performance.now(); m.update((now - last) / 1000); last = now; collect() }, 33), b = setInterval(refresh, 180)
-    return () => { clearInterval(a); clearInterval(b); collect() }
+    const a = setInterval(() => { const now = performance.now(); m.update((now - last) / 1000); last = now; collect(); link() }, 33), b = setInterval(refresh, 180)
+    return () => { clearInterval(a); clearInterval(b); collect(); chainRef.current?.finish() }
   }, [m, still])
   // Put every finished deal in the bank once.
   const bank = useRef(null), banked = useRef(new WeakSet())
   bank.current = props.onDeal
   const collect = () => { for (const d of m.deals) if (d.finished && d.agreed != null && !banked.current.has(d) && (d.buyerId === "you" || d.sellerId === "you")) { banked.current.add(d); bank.current?.(entryFor(d, m.you.name)) } }
-  const [open, setOpen] = useState(false), [msg, setMsg] = useState("")
+  const [open, setOpen] = useState(false), [purse, setPurse] = useState(false), [msg, setMsg] = useState("")
   useEffect(() => { setMsg("") }, [props.entries?.length, m]) // an old export message is wrong once another deal is in
   const tools = props.onDeal && <>
     <button type="button" className="nx-tool" onClick={() => { setMsg(""); setOpen(true) }}>My bank</button>
     <button type="button" className="nx-tool" onClick={async () => setMsg(await props.onExport(dayOf()))}>Export report</button>
+    {props.wallets && <button type="button" className="nx-tool" onClick={() => { setMsg(""); setPurse(true) }}>Agent wallets</button>}
     {msg && <p className="nx-msg" role="status">{msg}</p>}
   </>
+  // Once the wallets are ready, every new payment in this market goes through the contract.
+  const chainRef = useRef(null), ended = useRef(null)
+  chainRef.current = props.wallets?.chain || null
+  const brainRef = useRef(null)
+  brainRef.current = props.thinking?.brain || null
+  const link = () => {
+    const c = chainRef.current
+    m.chain = c?.ready ? c : null
+    m.brain = brainRef.current?.ready ? brainRef.current : null
+    c?.you(m.you)
+    if (m.phase === "done" && ended.current !== m) { ended.current = m; c?.finish() }
+  }
   const set = (patch) => { const next = { ...o, ...patch }; setO(next); if (patch.agentName !== undefined && !nameProblem(next.agentName)) props.onChange?.({ agentName: next.agentName.trim() }); if (m.phase === "ready") setM(make(next)) }
   const start = () => { m.start(); refresh() }
   const again = () => setM(make(o))
@@ -251,8 +283,9 @@ export default function NexoraApp(props) {
         {props.onLogout && <button type="button" className="nx-out" onClick={props.onLogout}>Log out</button>}
         {watch && m.role === "seller" && <button type="button" className="nx-watch" onClick={() => setWatch(false)}>Back to the dashboard</button>}
       </div>
-      <Slip {...{ m, o, set, start, again, refresh }} tools={square ? tools : null} />
+      <Slip {...{ m, o, set, start, again, refresh }} tools={square ? tools : null} thinking={props.thinking} />
       {open && <BankPanel user={props.user} entries={props.entries || []} onExport={props.onExport} onClose={() => setOpen(false)} />}
+      {purse && props.wallets && <WalletPanel {...props.wallets} busy={m.phase === "running"} onClose={() => setPurse(false)} />}
     </div>
   )
 }

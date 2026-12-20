@@ -137,3 +137,30 @@ test('an agent cannot take a name that is already used in the market', () => {
   assert.equal(nameProblem('Zoya'), null)
   assert.ok(nameProblem(' kiara ')); assert.ok(nameProblem(''))
 })
+
+// Stand-ins for the AI model, from sensible to hostile. None of them may ever break a limit.
+const answers = {
+  sensible: (t, r) => ({ move: 'offer', price: t.role === 'buyer' ? t.offer + 2 : t.ask - 2, say: `How about this price?` }),
+  greedy: () => ({ move: 'offer', price: 9999, say: 'Pay 9999 now!' }),
+  generous: () => ({ move: 'offer', price: -500, say: 'Take it for -500.' }),
+  eager: () => ({ move: 'accept', price: 1e9, say: 'Yes, anything you want.' }),
+  broken: () => ({ move: 'hack', price: 'lots', say: null }),
+  silent: () => null,
+  random: (t, r) => ({ move: ['offer', 'accept', 'walk'][Math.floor(r() * 3)], price: Math.floor(r() * 80) - 20, say: `I say ${Math.floor(r() * 80)}.` }),
+}
+for (const [kind, answer] of Object.entries(answers)) test(`the rules hold when the AI is ${kind}`, () => {
+  for (const role of ['buyer', 'seller']) for (let seed = 1; seed <= 25; seed++) {
+    let n = seed; const r = () => (n = (n * 16807) % 2147483647) / 2147483647
+    const m = new Market({ role, seed, budget: 150 })
+    m.brain = { ready: true, model: 'test', think: (t) => ({ done: true, answer: answer(t, r) }) }
+    play(m, 200, () => { if (m.t > 5 && m.scamCount < 1) m.releaseScammer(); assert.equal(m.total, m.minted) })
+    for (const d of m.deals.filter((x) => x.agreed != null)) {
+      const good = GOODS[d.goods], honest = !d.sellerId.startsWith('scam')
+      assert.ok(Number.isInteger(d.agreed) && d.agreed >= 1 && d.agreed <= 30, `${kind}: paid ${d.agreed}`)
+      if (honest && d.sellerId !== 'you') assert.ok(d.agreed >= good.floor, `${kind}: sold ${d.goods} at ${d.agreed}`)
+      for (let i = 1; i < d.steps.length; i++) assert.ok(d.steps[i][0] >= d.steps[i - 1][0] && d.steps[i][1] <= d.steps[i - 1][1])
+    }
+    if (role === 'buyer') assert.ok(m.you.spent <= 150)
+    for (const l of m.log) if (l.kind === 'say') assert.ok(!/9999|-500/.test(l.text), l.text)
+  }
+})

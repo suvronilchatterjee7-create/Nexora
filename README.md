@@ -33,7 +33,7 @@ Bots can already pay each other. What they can't do is trust each other:
 Nexora makes honesty the better deal. Every sale follows the same four steps:
 
 1. **Agree.** The buyer's and seller's agents trade offers until both limits are met.
-2. **Lock.** The price goes into the vault, not to the seller.
+2. **Lock.** The buyer's wallet signs the payment, and the price goes into the vault, not to the seller.
 3. **Check.** Myra, the inspector, counts every row of the data being sold.
 4. **Settle.** Honest goods release the payment. Fake goods refund the buyer, and the seller loses a 30 credit deposit, which is split between the buyer and the inspector. The cheat is then thrown out.
 
@@ -66,6 +66,32 @@ Each user has a bank that shows their gain or loss for every day. **Export repor
 
 ![A user's bank with daily gains and losses](docs/screenshots/bank.png)
 
+### AI haggling
+When the site runs on your own computer, a language model decides each agent's offers and writes what it says. It runs locally through [Ollama](https://ollama.com), so it needs no API key and no internet.
+
+The model only suggests a move. The code checks every answer, so a buyer can never go over its budget and a seller can never go below its lowest price, even if the model is tricked or answers nonsense. If it is slow or missing, that move follows the written rules instead. Each receipt shows how many moves the model decided.
+
+```bash
+ollama pull qwen2.5:7b
+```
+
+The public website can't reach a model on your computer, so its agents follow written rules.
+
+### Agent wallets
+Every agent can have its own wallet, with its own address and key. Buyers sign their own payments, the vault is a smart contract, and only Myra's wallet can settle a deal. Receipts and PDF invoices carry the transaction numbers as proof.
+
+![Agent wallets, with their balances and confirmed payments](docs/screenshots/wallets.png)
+
+Open **Agent wallets** on the market page and choose where payments happen:
+
+| Choice | What it does |
+|---|---|
+| Simulated | The default. No blockchain is used |
+| Base Sepolia testnet | A public test network. Send a little free test ETH from a faucet to the address shown, then press **Set up the wallets** |
+| Practice chain | A private chain on your own laptop, which needs no faucet or internet. Start it with `npm run chain` |
+
+If the network stops answering during a run, the market carries on as a simulation and marks those deals as simulated.
+
 ## Run it yourself
 
 You need a recent version of [Node.js](https://nodejs.org) and a browser with WebGL.
@@ -78,16 +104,17 @@ npm run dev
 Then open <http://localhost:5174>. Once installed, the site also works without an internet connection.
 
 ```bash
-npm test        # checks the market's rules
+npm run chain   # optional: a practice blockchain for the agents' wallets
+npm test        # checks the market's rules and the vault contract
 npm run build   # makes a production copy in dist/
 node tools/evidence.mjs   # repeats the 1,000 simulated runs quoted in the deck
 ```
 
-The tests check, among other things, that credits never appear or vanish, that prices respect both sides' limits, that a cheat is caught and the buyer refunded, and that a run never goes over its budget.
+The tests check, among other things, that credits never appear or vanish, that prices respect both sides' limits, that a cheat is caught and the buyer refunded, and that a run never goes over its budget. Other tests replace the AI with greedy, broken and random ones and confirm that no limit is ever broken. The contract tests also try to cheat the vault, for example by settling a deal twice or without being the inspector.
 
 ## How it is built
 
-React, Vite, Three.js and jsPDF. Everything runs in the browser.
+React, Vite, Three.js, viem, Solidity and jsPDF. There is no server of ours: the browser talks directly to the blockchain, and to the AI model on the same computer.
 
 | Path | What it does |
 |---|---|
@@ -95,6 +122,9 @@ React, Vite, Three.js and jsPDF. Everything runs in the browser.
 | `src/NexoraApp.tsx` | The market page: buyer view, seller dashboard and receipt |
 | `src/LoginPage.tsx`, `src/BankPanel.tsx` | Login and the user's bank |
 | `src/LiveMarket.tsx`, `src/HaggleGame.tsx`, `src/FakeFinder.tsx`, `src/MoneyPath.tsx` | The interactive parts of the landing page |
+| `contracts/NexoraMarket.sol` | The vault, deposits and credits as a smart contract |
+| `site/brain.js` | What the AI model is told, and how it is asked |
+| `site/chain.js`, `src/WalletPanel.tsx` | The agents' wallets and their payments |
 | `site/` | Page routing, saved accounts and the PDF report |
 | `test/` | Tests for the market's rules |
 | `tools/evidence.mjs` | Repeats the tests behind slide 4 of the deck |
@@ -102,16 +132,19 @@ React, Vite, Three.js and jsPDF. Everything runs in the browser.
 
 ## What works today, and what does not yet
 
-This is a working prototype of the market, but it is a **simulation**:
+This is a working prototype:
 
-- The agents follow written rules. They do not use a language model yet.
-- The vault, wallets and credits live in the browser. There is no blockchain or testnet yet, and the credits are pretend.
+- The AI model decides prices and words while haggling. Choosing a stall and checking the goods still follow written rules.
+- AI haggling works when the site runs on a computer with Ollama, not on the public website.
+- The wallets and the vault contract work, and have been tested on the practice chain. Setting them up on Base Sepolia needs free test ETH.
+- The counting itself happens in the browser. The contract trusts Myra's wallet to report it, and stores a fingerprint of the goods so others can repeat the check.
+- The wallet keys are kept in the browser, so they are for test networks only. The contract has not been audited, and the credits have no value.
 - Login has no password. Emails and records are saved only in the browser being used, so they are remembered but not protected.
 
-Planned next: a language model that suggests offers within set limits, and smart contracts on a testnet that take over the vault, deposits and records. The deck describes that design.
+Planned next: AI haggling on the public website, and several inspectors who check each other.
 
 ## Declarations
 
 - **Earlier work:** the market rules and the 3D scene began in our own practice prototype, made on 15 and 16 December 2026 for Round 1. The website in this repository was built on 20 December 2026 and extends them.
 - **AI assistance:** Claude Code was used to design, write and test the code.
-- **Open-source libraries:** React, Vite, Three.js and jsPDF, plus the Bricolage Grotesque and Hanken Grotesk fonts from Fontsource.
+- **Open-source libraries:** React, Vite, Three.js, viem, jsPDF, the Solidity compiler and Foundry's Anvil, plus the Bricolage Grotesque and Hanken Grotesk fonts from Fontsource.

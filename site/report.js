@@ -48,9 +48,11 @@ export async function buildReport(user, entries, day) {
     line(o + 25)
     const rows = [['Goods', `${e.goods}, ${e.rows} rows promised`], ['Inspection', `${e.unique} of ${e.rows} rows are unique`], ['Asking price', `${e.asked} credits`], ['Agreed price', `${e.price} credits`]]
     if (refunded) rows.push(['Refund from the vault', `-${e.price} credits`], ['Share of the cheat\'s deposit', `${e.bonus} credits`])
+    if (e.proof) rows.push(['Network', `${e.proof.network}, test credits`])
     rows.forEach(([a, b], k) => { text(a, L, o + 34 + k * 8, 11); text(b, R, o + 34 + k * 8, 11, { align: 'right' }) })
     const end = o + 34 + rows.length * 8
     line(end - 3, INK); text(refunded ? `Returned to ${e.agent}` : buyer ? 'Total paid' : 'Total received', L, end + 5, 13, { bold: true }); text(`${refunded ? e.price + e.bonus : e.price} credits`, R, end + 5, 13, { bold: true, align: 'right' })
+    if (e.proof) [['Payment', e.proof.lock], [refunded ? 'Refund' : 'Release', e.proof.settle], ['Contract', e.proof.contract]].forEach(([a, b], k) => { text(a, L, end + 12 + k * 5, 8); text(b, L + 18, end + 12 + k * 5, 8); if (e.proof.explorer) doc.link(L + 18, end + 9 + k * 5, 110, 4, { url: `${e.proof.explorer}/${k === 2 ? 'address' : 'tx'}/${b}` }) })
   })
   const pages = doc.getNumberOfPages()
   for (let p = 1; p <= pages; p++) { doc.setPage(p); text('Practice prototype. Credits are pretend, so this is not a tax invoice.', L, 288, 9); text(`Page ${p} of ${pages}`, R, 288, 9, { align: 'right' }) }

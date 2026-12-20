@@ -9,6 +9,8 @@ import Awning from '../src/Awning.tsx'
 import LoginPage from '../src/LoginPage.tsx'
 import NexoraApp from '../src/NexoraApp.tsx'
 import { accounts, addEntry, entriesFor, logIn, logOut, oldSession, session } from './accounts.js'
+import { useBrain } from './useBrain.js'
+import { useWallets } from './useWallets.js'
 import { exportReport } from './report.js'
 
 export default function Site() {
@@ -34,8 +36,11 @@ export default function Site() {
     document.title = { home: 'Nexora', login: 'Log in to Nexora', market: 'Nexora market' }[page]
   }, [path, page, profile, go])
 
+  const thinking = useBrain(page !== 'home') // starts on the login page, because the model takes a while to load
+  const wallets = useWallets(page === 'market' ? profile?.email : null)
+
   if (page === 'login') return <LoginPage profile={profile || oldSession()} accounts={accounts()} dealsFor={(email) => entriesFor(email).length} onLogin={(p) => { save(p); go('/market') }} />
-  if (page === 'market') return <div style={{ height: '100dvh' }}><NexoraApp startAs={profile.role} agentName={profile.agentName} home="/" user={profile.name} entries={entries} onDeal={(e) => setEntries(addEntry(profile.email, e))} onExport={(day) => exportReport(profile.name, entriesFor(profile.email), day)} onChange={(c) => save({ ...profile, ...c })} onLogout={() => { save(null); go('/login') }} /></div>
+  if (page === 'market') return <div style={{ height: '100dvh' }}><NexoraApp startAs={profile.role} agentName={profile.agentName} home="/" wallets={wallets} thinking={thinking} user={profile.name} entries={entries} onDeal={(e) => setEntries(addEntry(profile.email, e))} onExport={(day) => exportReport(profile.name, entriesFor(profile.email), day)} onChange={(c) => save({ ...profile, ...c })} onLogout={() => { save(null); go('/login') }} /></div>
   return <Landing profile={profile} />
 }
 

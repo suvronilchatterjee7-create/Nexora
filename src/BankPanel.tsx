@@ -16,6 +16,7 @@ export function entryFor(deal, agent) {
   return {
     at: Date.now(), agent, role: buyer ? "buyer" : "seller", goods: deal.goods, other: buyer ? deal.seller : deal.buyer, asked: deal.asked, price: deal.agreed, result: deal.result,
     bonus, rows: deal.lot?.rows.length ?? 0, unique: deal.lot ? new Set(deal.lot.rows).size : 0, delta: refunded ? bonus : buyer ? -deal.agreed : deal.agreed,
+    ...(deal.proof?.lock?.hash && deal.proof?.settle?.hash ? { proof: { network: deal.proof.network, explorer: deal.proof.explorer, contract: deal.proof.contract, buyer: deal.proof.buyer, seller: deal.proof.seller, lock: deal.proof.lock.hash, settle: deal.proof.settle.hash } } : {}),
   }
 }
 export function totals(list) {

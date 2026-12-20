@@ -275,7 +275,7 @@ export class Market {
       if (this.deals.length > 200) this.deals.shift()
       b.status = `Haggling with ${s.name}`
       s.status = `Haggling with ${b.name}`
-      const price = yield* this.haggle(b, s, deal)
+      const price = yield* (this.brain ? this.haggleAI(b, s, deal) : this.haggle(b, s, deal))
       if (price == null) {
         deal.check = 'None'; deal.result = 'Walked away'; deal.finished = true
         b.avoid[s.id] = this.t + 25
@@ -293,6 +293,9 @@ export class Market {
       s.status = 'Waiting for the check'
       const slot = { you: [-1.9, 1.2], kabir: [-0.4, 2.2], anaya: [1.6, 1.7] }[b.id]
       yield this.walk(b, { x: VAULT.x + slot[0], z: VAULT.z + slot[1] }, Math.atan2(-slot[0], -slot[1]))
+      // With a blockchain connected, the buyer signs this payment and everyone waits for the network to confirm it.
+      const signed = this.chain?.lock(deal, b, s, this.key)
+      if (signed) { b.status = 'Signing the payment'; yield () => signed.done }
       b.wallet -= price
       this.vault += price
       deal.result = 'In escrow'; deal.check = 'Waiting'
@@ -366,6 +369,73 @@ export class Market {
     return null
   }
 
+  // The same bargain, with a language model choosing the prices and the words.
+  // Whatever it answers, a buyer never goes over its limit and a seller never goes under its lowest price.
+  *haggleAI(b, s, deal) {
+    const style = STYLES[b.orders.style], limit = this.limit(b), floor = Math.min(s.floor, s.ask), rows = GOODS[s.goods].rows
+    const history = [], brain = this.brain
+    let ask = s.ask, offer = 0
+    deal.asked = ask
+    deal.ai = { model: brain.model, moves: 0, rules: 0, mine: 0 }
+    const mark = () => deal.steps.push([offer, ask])
+    const turn = function* (who, more) {
+      who.status = `Thinking about ${who === b ? s.name : b.name}’s price`
+      const rec = brain.think({ id: who.id, name: who.name, goods: s.goods, rows, ask, offer, history, yours: b.id === 'you' || s.id === 'you', ...more })
+      yield () => rec.done
+      who.status = `Haggling with ${who === b ? s.name : b.name}`
+      const a = rec.answer, ok = a && ['offer', 'accept', 'walk'].includes(a.move) && Number.isFinite(a.price)
+      deal.ai[ok ? 'moves' : 'rules']++
+      if (ok && who.id === 'you') deal.ai.mine++
+      return ok ? { move: a.move, price: Math.round(a.price), say: String(a.say ?? '') } : null
+    }.bind(this)
+    // Its own words are used only when every number in them is the agreed price or the size of the file.
+    const line = (a, price, plain) => {
+      const say = (a?.say ?? '').replace(/\s+/g, ' ').replace(/^["'\s]+|["'\s]+$/g, '')
+      const numbers = say.replace(new RegExp(`\\b${rows}\\b(?=( \\w+){0,2} (rows|tiles|lists))`, 'g'), '').match(/-?\d[\d.,]*\d|-?\d/g) ?? []
+      const spelled = /\b(ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|hundred|thousand)\b/i.test(say)
+      return say.length >= 4 && say.length <= 110 && !spelled && numbers.every((n) => n === String(price)) ? say : plain
+    }
+    const talk = (who, to, price, say) => { history.push({ who: who.name, say, price }); this.speak(who, say, to) }
+    const agree = function* (who, to, price, a) { talk(who, to, price, line(a, price, `${price} works, so we have a deal.`)); yield this.wait(1.9); return price }.bind(this)
+
+    for (let round = 0; round < 6; round++) {
+      // the buyer
+      const hint = Math.max(1, Math.min(limit, Math.round(ask * (style.open - (s.rep < 40 ? 0.08 : 0)))))
+      const a = yield* turn(b, { role: 'buyer', limit, style: b.orders.style, round, hint, other: s.name })
+      if (round > 0 && a?.move === 'accept' && ask <= limit) return yield* agree(b, s, ask, a)
+      if (round > 1 && a?.move === 'walk') {
+        talk(b, s, offer, line(a, offer, 'That is too much for me, so I’ll walk.'))
+        yield this.wait(1.9)
+        this.note('Market', `${b.name} walked away from ${s.name}.`, 'event', b.id, s.id)
+        return null
+      }
+      const rule = round ? offer + Math.max(1, Math.round((ask - offer) * style.step)) : hint
+      let bid = a?.move === 'offer' ? a.price : rule
+      if (!round) bid = Math.min(bid, Math.round(ask * 0.9)) // a first offer leaves room to bargain
+      offer = Math.max(offer, 1, Math.min(limit, ask, bid))
+      if (!round) deal.offered = offer
+      mark()
+      if (round && offer >= ask) return yield* agree(b, s, ask, null)
+      talk(b, s, offer, line(a?.move === 'offer' ? a : null, offer, round ? `I can go up to ${offer}.` : `${rows} ${s.goods.toLowerCase()}? I’ll give you ${offer}.`))
+      yield this.wait(1.9)
+
+      // the seller
+      const c = yield* turn(s, { role: 'seller', floor, honest: s.honest, round, other: b.name })
+      if (c?.move === 'accept' && offer >= floor) return yield* agree(s, b, offer, c)
+      const usual = Math.round(ask - (ask - Math.max(offer, floor)) * 0.45)
+      ask = Math.max(floor, Math.min(ask, c?.move === 'offer' ? c.price : usual))
+      mark()
+      if (offer >= ask) return yield* agree(s, b, offer, null)
+      talk(s, b, ask, line(c?.move === 'offer' ? c : null, ask, round ? `I’ll take ${ask} from you.` : `I want ${ask} for these.`))
+      yield this.wait(1.9)
+    }
+    if (ask <= limit && ask - offer <= 2) return yield* agree(b, s, ask, null)
+    talk(b, s, offer, 'We’re too far apart today.')
+    yield this.wait(1.9)
+    this.note('Market', `${b.name} and ${s.name} could not agree.`, 'event', b.id, s.id)
+    return null
+  }
+
   // ---------- the inspector, and settling up ----------
   *inspectorLoop() {
     const k = this.inspector
@@ -387,6 +457,8 @@ export class Market {
       k.checking = null
       const res = checkLot(deal.lot)
       deal.found = res.unique
+      const proof = this.chain?.settle(deal, res.unique)
+      if (proof) { k.status = 'Signing the result'; yield () => proof.done }
       if (res.ok) this.settle(deal, b, s, res)
       else this.punish(deal, b, s, res)
       yield this.wait(1.6)
