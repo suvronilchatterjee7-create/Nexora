@@ -52,12 +52,26 @@ const CSS = `
 .bk-bar{position:relative;width:100%;height:96px;margin:4px 0}.bk-bar::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px solid ${INK}}
 .bk-bar i{position:absolute;left:28%;right:28%;border-radius:2px}
 .bk table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.bk th{text-align:left;font-size:14px;font-weight:600;padding:6px 10px 6px 0;border-bottom:2px solid ${INK}}.bk td{padding:10px 10px 10px 0;border-bottom:1px solid #D3E3F3;vertical-align:top}.bk .n{text-align:right;padding-right:0;white-space:nowrap}.bk td.n{font-weight:700}
+.bk .bk-text{border:0;background:none;padding:0;text-decoration:underline;text-underline-offset:4px}
 .bk-msg{margin:12px 0 0;font-weight:600}
 @media (max-width:600px){.bk-top{padding:20px 18px}.bk-body{padding:18px}.bk-net{font-size:36px}.bk h2{font-size:25px}.bk-bar{height:70px}.bk-week button{font-size:11px}}
 `
 
+// Deleting an account asks for the password, because it can't be undone.
+function Erase({ onErase }) {
+  const [open, setOpen] = useState(false), [password, setPassword] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false)
+  if (!open) return <p style={{ margin: "34px 0 0" }}><button type="button" className="bk-text" onClick={() => setOpen(true)}>Delete my account</button></p>
+  return (
+    <form style={{ margin: "34px 0 0" }} onSubmit={async (e) => { e.preventDefault(); setBusy(true); const r = await onErase(password); if (r) { setError(r); setBusy(false) } }}>
+      <p style={{ margin: "0 0 10px", fontWeight: 600 }}>This deletes your account and every saved deal for good. Enter your password to confirm.</p>
+      <div className="bk-date" style={{ margin: 0 }}><input type="password" aria-label="Your password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /><button className="bk-btn" disabled={busy || !password}>Delete for good</button><button type="button" className="bk-btn" onClick={() => { setOpen(false); setError(""); setPassword("") }}>Keep my account</button></div>
+      {error && <p role="alert" style={{ margin: "10px 0 0", fontWeight: 600, color: "#B3261E" }}>{error}</p>}
+    </form>
+  )
+}
+
 /** The user's bank: what each day's deals did to their credits. */
-export default function BankPanel({ user, entries, onClose, onExport }) {
+export default function BankPanel({ user, entries, onClose, onExport, onErase }) {
   const ref = useRef(null), today = dayOf()
   const [day, setDay] = useState(today), [msg, setMsg] = useState("")
   useEffect(() => { const d = ref.current; d.showModal(); return () => d.close() }, [])
@@ -100,6 +114,7 @@ export default function BankPanel({ user, entries, onClose, onExport }) {
           <button type="button" className="bk-btn" style={{ marginTop: 22 }} onClick={async () => setMsg(await onExport(day))}>Export this day’s report</button>
           <p className="bk-msg" role="status">{msg}</p>
         </>}
+        {onErase && <Erase onErase={onErase} />}
       </div>
     </dialog>
   )

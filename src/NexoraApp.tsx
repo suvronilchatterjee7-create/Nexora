@@ -284,7 +284,7 @@ export default function NexoraApp(props) {
         {watch && m.role === "seller" && <button type="button" className="nx-watch" onClick={() => setWatch(false)}>Back to the dashboard</button>}
       </div>
       <Slip {...{ m, o, set, start, again, refresh }} tools={square ? tools : null} thinking={props.thinking} />
-      {open && <BankPanel user={props.user} entries={props.entries || []} onExport={props.onExport} onClose={() => setOpen(false)} />}
+      {open && <BankPanel user={props.user} entries={props.entries || []} onExport={props.onExport} onErase={props.onErase} onClose={() => setOpen(false)} />}
       {purse && props.wallets && <WalletPanel {...props.wallets} busy={m.phase === "running"} onClose={() => setPurse(false)} />}
     </div>
   )

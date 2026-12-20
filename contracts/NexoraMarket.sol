@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-/// Nexora's vault, deposits and credits. For test networks only: the credits are free and have no value.
+/// Nexora's vault and deposits, paid in test ETH. For test networks only: this contract has not been audited.
 /// Every agent signs for itself. The buyer locks the price, and only the inspector can settle the deal.
 contract NexoraMarket {
-    string public constant name = "Nexora Credits";
-    string public constant symbol = "NXC";
-    uint8 public constant decimals = 0;
-
-    uint256 public constant DEPOSIT = 30;
+    uint256 public constant CREDIT = 100 gwei; // one credit in the market is 0.0000001 test ETH
+    uint256 public constant DEPOSIT = 30;      // in credits
     uint256 public constant RECLAIM_AFTER = 10 minutes;
 
     enum Status { None, Locked, Paid, Refunded, Reclaimed }
@@ -18,101 +15,82 @@ contract NexoraMarket {
         uint64 lockedAt;
         Status status;
         address seller;
-        uint64 price;
+        uint64 price;    // in credits
         uint32 promised; // unique rows the seller promised
         bytes32 goods;   // fingerprint of the rows, so anyone holding them can repeat the check
     }
 
     address public immutable owner;
     address public immutable inspector;
-    uint256 public totalSupply;
     uint256 public held; // credits in the vault right now
     Deal[] public deals;
 
-    mapping(address => uint256) public balanceOf;
-    mapping(address => mapping(address => uint256)) public allowance;
-    mapping(address => uint256) public depositOf;
+    mapping(address => uint256) public depositOf; // in credits
     mapping(address => uint256) public openDeals;
     mapping(address => bool) public banned;
+    mapping(address => uint256) public owed; // wei that could not be delivered, waiting to be collected
 
-    event Transfer(address indexed from, address indexed to, uint256 value);
-    event Approval(address indexed from, address indexed to, uint256 value);
+    uint256 private busy = 1;
+
     event StallOpened(address indexed seller);
     event StallClosed(address indexed seller);
     event Locked(uint256 indexed id, address indexed buyer, address indexed seller, uint256 price, uint256 promised, bytes32 goods);
     event Settled(uint256 indexed id, bool honest, uint256 unique);
     event Reclaimed(uint256 indexed id);
+    event Paid(address indexed to, uint256 amount);
 
     error NotAllowed();
-    error NotEnoughCredits();
+    error WrongAmount();
     error NoStall();
     error BadDeal();
-    error GasNotSent();
+
+    modifier once() {
+        if (busy != 1) revert NotAllowed();
+        busy = 2;
+        _;
+        busy = 1;
+    }
 
     constructor(address inspector_) {
         owner = msg.sender;
         inspector = inspector_;
     }
 
-    // ---------- credits ----------
-    function transfer(address to, uint256 value) external returns (bool) {
-        _move(msg.sender, to, value);
-        return true;
-    }
-
-    function approve(address spender, uint256 value) external returns (bool) {
-        allowance[msg.sender][spender] = value;
-        emit Approval(msg.sender, spender, value);
-        return true;
-    }
-
-    function transferFrom(address from, address to, uint256 value) external returns (bool) {
-        uint256 allowed = allowance[from][msg.sender];
-        if (allowed < value) revert NotAllowed();
-        if (allowed != type(uint256).max) allowance[from][msg.sender] = allowed - value;
-        _move(from, to, value);
-        return true;
-    }
-
-    /// Gives agents free credits, and shares any test ETH sent along between them for gas.
-    function enroll(address payable[] calldata agents, uint256[] calldata credits) external payable {
-        if (msg.sender != owner || agents.length != credits.length || agents.length == 0) revert NotAllowed();
-        uint256 gasMoney = msg.value / agents.length;
+    /// Shares the test ETH sent along between several agents. The contract keeps none of it.
+    function fund(address payable[] calldata agents, uint256[] calldata amounts) external payable once {
+        if (agents.length == 0 || agents.length != amounts.length) revert NotAllowed();
+        uint256 left = msg.value;
         for (uint256 i; i < agents.length; ++i) {
-            totalSupply += credits[i];
-            balanceOf[agents[i]] += credits[i];
-            emit Transfer(address(0), agents[i], credits[i]);
+            if (amounts[i] > left) revert WrongAmount();
+            left -= amounts[i];
+            _pay(agents[i], amounts[i]);
         }
-        if (gasMoney == 0) return;
-        for (uint256 i; i < agents.length; ++i) {
-            (bool ok,) = agents[i].call{value: gasMoney}("");
-            if (!ok) revert GasNotSent();
-        }
+        if (left != 0) revert WrongAmount();
     }
 
     // ---------- stalls ----------
-    function openStall() external {
+    function openStall() external payable {
         if (banned[msg.sender] || depositOf[msg.sender] != 0) revert NotAllowed();
-        _move(msg.sender, address(this), DEPOSIT);
+        if (msg.value != DEPOSIT * CREDIT) revert WrongAmount();
         depositOf[msg.sender] = DEPOSIT;
         emit StallOpened(msg.sender);
     }
 
     /// An honest seller gets the deposit back, but never while a deal is still open.
-    function closeStall() external {
+    function closeStall() external once {
         uint256 amount = depositOf[msg.sender];
         if (amount == 0) revert NoStall();
         if (openDeals[msg.sender] != 0) revert NotAllowed();
         depositOf[msg.sender] = 0;
-        _move(address(this), msg.sender, amount);
         emit StallClosed(msg.sender);
+        _pay(msg.sender, amount * CREDIT);
     }
 
     // ---------- deals ----------
-    function lock(address seller, uint64 price, uint32 promised, bytes32 goods) external returns (uint256 id) {
+    function lock(address seller, uint64 price, uint32 promised, bytes32 goods) external payable returns (uint256 id) {
         if (price == 0 || promised == 0 || seller == msg.sender || seller == inspector || msg.sender == inspector) revert BadDeal();
+        if (msg.value != uint256(price) * CREDIT) revert WrongAmount();
         if (depositOf[seller] == 0) revert NoStall();
-        _move(msg.sender, address(this), price);
         held += price;
         openDeals[seller]++;
         id = deals.length;
@@ -121,31 +99,39 @@ contract NexoraMarket {
     }
 
     /// Enough unique rows: the seller is paid. Too few: the buyer is refunded and the deposit is split.
-    function settle(uint256 id, uint256 unique) external {
+    function settle(uint256 id, uint256 unique) external once {
         if (msg.sender != inspector) revert NotAllowed();
         Deal storage d = _close(id);
         bool honest = unique >= d.promised;
+        emit Settled(id, honest, unique);
         if (honest) {
             d.status = Status.Paid;
-            _move(address(this), d.seller, d.price);
+            _pay(d.seller, uint256(d.price) * CREDIT);
         } else {
             d.status = Status.Refunded;
             uint256 stake = depositOf[d.seller];
             depositOf[d.seller] = 0;
             banned[d.seller] = true;
-            _move(address(this), d.buyer, d.price + stake / 2);
-            if (stake != 0) _move(address(this), inspector, stake - stake / 2);
+            _pay(d.buyer, (uint256(d.price) + stake / 2) * CREDIT);
+            _pay(inspector, (stake - stake / 2) * CREDIT);
         }
-        emit Settled(id, honest, unique);
     }
 
     /// If the inspector never answers, the buyer can take the money back.
-    function reclaim(uint256 id) external {
+    function reclaim(uint256 id) external once {
         if (id >= deals.length || deals[id].buyer != msg.sender || block.timestamp < deals[id].lockedAt + RECLAIM_AFTER) revert NotAllowed();
         Deal storage d = _close(id);
         d.status = Status.Reclaimed;
-        _move(address(this), d.buyer, d.price);
         emit Reclaimed(id);
+        _pay(d.buyer, uint256(d.price) * CREDIT);
+    }
+
+    /// Collects a payment that could not be delivered the first time.
+    function collect() external once {
+        uint256 amount = owed[msg.sender];
+        owed[msg.sender] = 0;
+        (bool ok,) = msg.sender.call{value: amount}("");
+        if (!ok || amount == 0) revert NotAllowed();
     }
 
     function dealCount() external view returns (uint256) {
@@ -160,14 +146,11 @@ contract NexoraMarket {
         openDeals[d.seller]--;
     }
 
-    function _move(address from, address to, uint256 value) private {
-        if (to == address(0)) revert NotAllowed();
-        uint256 balance = balanceOf[from];
-        if (balance < value) revert NotEnoughCredits();
-        unchecked {
-            balanceOf[from] = balance - value;
-            balanceOf[to] += value;
-        }
-        emit Transfer(from, to, value);
+    /// A wallet that refuses a payment must not block everyone else, so its money waits in `owed`.
+    function _pay(address to, uint256 amount) private {
+        if (amount == 0) return;
+        (bool ok,) = to.call{value: amount, gas: 30000}("");
+        if (ok) emit Paid(to, amount);
+        else owed[to] += amount;
     }
 }

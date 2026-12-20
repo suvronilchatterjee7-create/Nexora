@@ -48,7 +48,7 @@ export async function buildReport(user, entries, day) {
     line(o + 25)
     const rows = [['Goods', `${e.goods}, ${e.rows} rows promised`], ['Inspection', `${e.unique} of ${e.rows} rows are unique`], ['Asking price', `${e.asked} credits`], ['Agreed price', `${e.price} credits`]]
     if (refunded) rows.push(['Refund from the vault', `-${e.price} credits`], ['Share of the cheat\'s deposit', `${e.bonus} credits`])
-    if (e.proof) rows.push(['Network', `${e.proof.network}, test credits`])
+    if (e.proof) rows.push(['Network', `${e.proof.network}, paid in test ETH`])
     rows.forEach(([a, b], k) => { text(a, L, o + 34 + k * 8, 11); text(b, R, o + 34 + k * 8, 11, { align: 'right' }) })
     const end = o + 34 + rows.length * 8
     line(end - 3, INK); text(refunded ? `Returned to ${e.agent}` : buyer ? 'Total paid' : 'Total received', L, end + 5, 13, { bold: true }); text(`${refunded ? e.price + e.bonus : e.price} credits`, R, end + 5, 13, { bold: true, align: 'right' })

@@ -8,15 +8,39 @@ import MoneyPath from '../src/MoneyPath.tsx'
 import Awning from '../src/Awning.tsx'
 import LoginPage from '../src/LoginPage.tsx'
 import NexoraApp from '../src/NexoraApp.tsx'
-import { accounts, addEntry, entriesFor, logIn, logOut, oldSession, session } from './accounts.js'
+import { accounts, addEntry, entriesFor, forget, logIn, logOut, oldSession, remember, session } from './accounts.js'
+import * as server from './server.js'
 import { useBrain } from './useBrain.js'
 import { useWallets } from './useWallets.js'
 import { exportReport } from './report.js'
 
 export default function Site() {
-  const [path, setPath] = useState(location.pathname), [profile, setProfile] = useState(session), [entries, setEntries] = useState(() => entriesFor(session()?.email))
+  const [path, setPath] = useState(location.pathname), [profile, setProfile] = useState(null), [entries, setEntries] = useState([]), [place, setPlace] = useState('loading') // then 'server' or 'browser'
   const go = useCallback((to, replace) => { history[replace ? 'replaceState' : 'pushState'](null, '', to); setPath(location.pathname); scrollTo(0, 0) }, [])
-  const save = (p) => { const who = p ? logIn(p) : logOut(); setProfile(who || null); setEntries(entriesFor(who?.email)) }
+  const online = place === 'server'
+  const enter = async (user) => { remember(user); setProfile(user); setEntries(await server.loadDeals(user.email)) }
+  // Without a server, everything stays in this browser.
+  const saveHere = (p) => { const who = p ? logIn(p) : logOut(); setProfile(who || null); setEntries(entriesFor(who?.email)) }
+
+  useEffect(() => {
+    server.me().then(async (r) => {
+      if (r.database === false) { saveHere(session()); if (!session()) setProfile(null); setPlace('browser'); return }
+      if (r.user) await enter(r.user)
+      setPlace('server')
+    })
+  }, [])
+
+  const login = async (p) => {
+    if (!online) { saveHere(p); go('/market'); return {} }
+    const r = p.fresh ? await server.signUp(p) : await server.logInOnline(p)
+    if (r.error) return r
+    await enter(r.user); go('/market')
+    return {}
+  }
+  const change = (c) => { if (online) { setProfile((p) => ({ ...p, ...c })); remember({ ...profile, ...c }); server.changeProfile(c) } else saveHere({ ...profile, ...c }) }
+  const leave = async () => { if (online) { await server.logOutOnline(); setProfile(null); setEntries([]) } else saveHere(null); go('/login') }
+  const bank = (e) => { if (online) { setEntries((l) => [...l, e]); server.sendDeal(profile.email, e) } else setEntries(addEntry(profile.email, e)) }
+  const erase = async (password) => { const r = await server.deleteAccount(password); if (r.error) return r.error; forget(profile.email); setProfile(null); setEntries([]); go('/'); return null }
 
   useEffect(() => {
     const back = () => setPath(location.pathname)
@@ -32,15 +56,16 @@ export default function Site() {
   // The market needs an agent, so anyone without one is sent to log in first.
   const page = path === '/market' ? (profile ? 'market' : 'login') : path === '/login' ? 'login' : 'home'
   useEffect(() => {
-    if (path === '/market' && !profile) go('/login', true)
+    if (path === '/market' && !profile && place !== 'loading') go('/login', true)
     document.title = { home: 'Nexora', login: 'Log in to Nexora', market: 'Nexora market' }[page]
-  }, [path, page, profile, go])
+  }, [path, page, profile, place, go])
 
   const thinking = useBrain(page !== 'home') // starts on the login page, because the model takes a while to load
   const wallets = useWallets(page === 'market' ? profile?.email : null)
 
-  if (page === 'login') return <LoginPage profile={profile || oldSession()} accounts={accounts()} dealsFor={(email) => entriesFor(email).length} onLogin={(p) => { save(p); go('/market') }} />
-  if (page === 'market') return <div style={{ height: '100dvh' }}><NexoraApp startAs={profile.role} agentName={profile.agentName} home="/" wallets={wallets} thinking={thinking} user={profile.name} entries={entries} onDeal={(e) => setEntries(addEntry(profile.email, e))} onExport={(day) => exportReport(profile.name, entriesFor(profile.email), day)} onChange={(c) => save({ ...profile, ...c })} onLogout={() => { save(null); go('/login') }} /></div>
+  if (place === 'loading' && page !== 'home') return <main className="waiting"><p role="status">Opening Nexora</p></main>
+  if (page === 'login') return <LoginPage server={online} profile={profile || oldSession()} accounts={accounts()} dealsFor={(email) => entriesFor(email).length} onLogin={login} />
+  if (page === 'market') return <div style={{ height: '100dvh' }}><NexoraApp key={profile.email} startAs={profile.role} agentName={profile.agentName} home="/" wallets={{ ...wallets, gas: online ? server.gas : null }} thinking={thinking} user={profile.name} entries={entries} onDeal={bank} onExport={(day) => exportReport(profile.name, entries, day)} onErase={online ? erase : null} onChange={change} onLogout={leave} /></div>
   return <Landing profile={profile} />
 }
 

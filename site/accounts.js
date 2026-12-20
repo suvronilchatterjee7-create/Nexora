@@ -1,5 +1,5 @@
 // Accounts and their finished deals, kept in this browser under the user's email.
-// There is no server and no password yet, so this remembers people but does not protect their records.
+// Used on its own only when no server is available. With a server, this just remembers who has logged in here.
 import { nameProblem } from '../src/NexoraEngine.tsx'
 
 const ACCOUNTS = 'nexora-accounts', BANK = 'nexora-bank', SESSION = 'nexora-profile', CAP = 2000
@@ -33,6 +33,11 @@ export function logIn(p) {
 }
 // Only the session ends here. The account and its records stay.
 export const logOut = () => localStorage.removeItem(SESSION)
+
+// With a server: remember the email and agent for next time, never the password.
+export const remember = (p) => write(ACCOUNTS, { ...read(ACCOUNTS), [cleanEmail(p.email)]: { name: p.name, agentName: p.agentName, role: p.role, lastSeen: Date.now(), server: true } })
+export const forget = (email) => { const all = read(ACCOUNTS); delete all[cleanEmail(email)]; write(ACCOUNTS, all) }
+export const forgetLocalDeals = (email) => { const b = read(BANK); delete b[cleanEmail(email)]; write(BANK, b) }
 
 export const entriesFor = (email) => { const b = read(BANK), k = cleanEmail(email); return Object.hasOwn(b, k) && Array.isArray(b[k]) ? b[k] : [] }
 export function addEntry(email, entry) {

@@ -1,4 +1,5 @@
 html{scroll-behavior:smooth}
+.waiting{min-height:100dvh;display:grid;place-items:center;background:#BDE6FF;color:#0B2F63;font:600 20px "Hanken Grotesk",sans-serif}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 .site{color:#0B2F63;font:400 19px/1.5 "Hanken Grotesk",sans-serif;overflow-x:clip}
 .site *{box-sizing:border-box}

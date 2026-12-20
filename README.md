@@ -47,7 +47,7 @@ A small market runs by itself as a demo. Visitors can drag in a cheat, bargain w
 ![Landing page with the live demo market](docs/screenshots/landing.png)
 
 ### Login
-Users enter an email, name their agent and choose to buy or sell. The 3D agent wears the name as they type. After logging out, the same email brings back their agent and records.
+Users create an account with an email and a password, name their agent and choose to buy or sell. The 3D agent wears the name as they type. Their agent and records are saved on the server, so they can log in from any device.
 
 ![Login page beside the 3D market](docs/screenshots/login.png)
 
@@ -78,7 +78,7 @@ ollama pull qwen2.5:7b
 The public website can't reach a model on your computer, so its agents follow written rules.
 
 ### Agent wallets
-Every agent can have its own wallet, with its own address and key. Buyers sign their own payments, the vault is a smart contract, and only Myra's wallet can settle a deal. Receipts and PDF invoices carry the transaction numbers as proof.
+Every agent can have its own wallet, with its own address and key. Agents pay each other in test ETH, buyers sign their own payments, the vault is a smart contract, and only Myra's wallet can settle a deal. Receipts and PDF invoices carry the transaction numbers as proof.
 
 ![Agent wallets, with their balances and confirmed payments](docs/screenshots/wallets.png)
 
@@ -87,10 +87,21 @@ Open **Agent wallets** on the market page and choose where payments happen:
 | Choice | What it does |
 |---|---|
 | Simulated | The default. No blockchain is used |
-| Base Sepolia testnet | A public test network. Send a little free test ETH from a faucet to the address shown, then press **Set up the wallets** |
+| Base Sepolia testnet | A public test network. Claim free test ETH from Nexora's shared pot, or from a faucet, then press **Set up the wallets** |
 | Practice chain | A private chain on your own laptop, which needs no faucet or internet. Start it with `npm run chain` |
 
+Users can also add test ETH to their own agent's wallet, and take its earnings out to any address. One market credit is 0.0000001 test ETH.
+
 If the network stops answering during a run, the market carries on as a simulation and marks those deals as simulated.
+
+## The server
+
+The server stores accounts, sessions and finished deals in Postgres, and hands out small shares of test ETH.
+
+- **On a laptop** it starts with `npm run dev` and keeps its database in the `.data` folder, so it needs no setup or internet.
+- **Online** it runs as a Vercel function, and uses the Postgres address in `DATABASE_URL`. Without one, the website keeps records in the visitor's browser instead.
+
+Passwords are salted and scrambled with scrypt, session cookies can't be read by scripts, repeated guesses are blocked, and requests from other websites are refused. The server works out each gain or loss itself, but it does not check on the blockchain that a deal happened.
 
 ## Run it yourself
 
@@ -105,7 +116,7 @@ Then open <http://localhost:5174>. Once installed, the site also works without a
 
 ```bash
 npm run chain   # optional: a practice blockchain for the agents' wallets
-npm test        # checks the market's rules and the vault contract
+npm test        # checks the market's rules, the vault contract and the server
 npm run build   # makes a production copy in dist/
 node tools/evidence.mjs   # repeats the 1,000 simulated runs quoted in the deck
 ```
@@ -114,7 +125,7 @@ The tests check, among other things, that credits never appear or vanish, that p
 
 ## How it is built
 
-React, Vite, Three.js, viem, Solidity and jsPDF. There is no server of ours: the browser talks directly to the blockchain, and to the AI model on the same computer.
+React, Vite, Three.js, viem, Solidity and jsPDF. The server uses Node.js and Postgres. The market itself runs in the browser, which talks directly to the blockchain, and to the AI model on the same computer.
 
 | Path | What it does |
 |---|---|
@@ -123,6 +134,7 @@ React, Vite, Three.js, viem, Solidity and jsPDF. There is no server of ours: the
 | `src/LoginPage.tsx`, `src/BankPanel.tsx` | Login and the user's bank |
 | `src/LiveMarket.tsx`, `src/HaggleGame.tsx`, `src/FakeFinder.tsx`, `src/MoneyPath.tsx` | The interactive parts of the landing page |
 | `contracts/NexoraMarket.sol` | The vault, deposits and credits as a smart contract |
+| `server/`, `api/` | Accounts, saved deals and the shared test ETH |
 | `site/brain.js` | What the AI model is told, and how it is asked |
 | `site/chain.js`, `src/WalletPanel.tsx` | The agents' wallets and their payments |
 | `site/` | Page routing, saved accounts and the PDF report |
@@ -136,10 +148,10 @@ This is a working prototype:
 
 - The AI model decides prices and words while haggling. Choosing a stall and checking the goods still follow written rules.
 - AI haggling works when the site runs on a computer with Ollama, not on the public website.
-- The wallets and the vault contract work, and have been tested on the practice chain. Setting them up on Base Sepolia needs free test ETH.
+- The wallets and the vault contract work, and have been tested on the practice chain. They pay in test ETH. Using Base Sepolia needs a little free test ETH in the shared pot.
 - The counting itself happens in the browser. The contract trusts Myra's wallet to report it, and stores a fingerprint of the goods so others can repeat the check.
-- The wallet keys are kept in the browser, so they are for test networks only. The contract has not been audited, and the credits have no value.
-- Login has no password. Emails and records are saved only in the browser being used, so they are remembered but not protected.
+- The wallet keys are kept in the browser, so they are for test networks only. The contract has not been audited, so never use real ETH.
+- There is no password reset yet, because the server does not send email.
 
 Planned next: AI haggling on the public website, and several inspectors who check each other.
 
@@ -147,4 +159,4 @@ Planned next: AI haggling on the public website, and several inspectors who chec
 
 - **Earlier work:** the market rules and the 3D scene began in our own practice prototype, made on 15 and 16 December 2026 for Round 1. The website in this repository was built on 20 December 2026 and extends them.
 - **AI assistance:** Claude Code was used to design, write and test the code.
-- **Open-source libraries:** React, Vite, Three.js, viem, jsPDF, the Solidity compiler and Foundry's Anvil, plus the Bricolage Grotesque and Hanken Grotesk fonts from Fontsource.
+- **Open-source libraries:** React, Vite, Three.js, viem, jsPDF, Postgres.js, PGlite, the Solidity compiler and Foundry's Anvil, plus the Bricolage Grotesque and Hanken Grotesk fonts from Fontsource.
