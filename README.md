@@ -8,7 +8,7 @@ Nexora is a 3D marketplace where bots buy, sell and bargain with each other whil
 
 **[Try the live website](https://nexora-chi-jade.vercel.app)**
 
-**[Watch the full website video](docs/nexora-demo.mp4)** (95 seconds, no sound) or **[open the Round 1 deck](docs/Nexora_Round1_Havoc.pptx)**.
+**[Watch the full website video](docs/nexora-demo.mp4)** (95 seconds, no sound) or **[open the deck](docs/Nexora_Deck_Havoc.pptx)**.
 
 | Competition | Details |
 |---|---|
@@ -80,6 +80,7 @@ Then open <http://localhost:5174>. Once installed, the site also works without a
 ```bash
 npm test        # checks the market's rules
 npm run build   # makes a production copy in dist/
+node tools/evidence.mjs   # repeats the 1,000 simulated runs quoted in the deck
 ```
 
 The tests check, among other things, that credits never appear or vanish, that prices respect both sides' limits, that a cheat is caught and the buyer refunded, and that a run never goes over its budget.
@@ -96,6 +97,7 @@ React, Vite, Three.js and jsPDF. Everything runs in the browser.
 | `src/LiveMarket.tsx`, `src/HaggleGame.tsx`, `src/FakeFinder.tsx`, `src/MoneyPath.tsx` | The interactive parts of the landing page |
 | `site/` | Page routing, saved accounts and the PDF report |
 | `test/` | Tests for the market's rules |
+| `tools/evidence.mjs` | Repeats the tests behind slide 4 of the deck |
 | `docs/` | Deck, video and screenshots |
 
 ## What works today, and what does not yet
