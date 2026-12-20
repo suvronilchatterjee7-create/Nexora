@@ -6,6 +6,8 @@ Nexora is a 3D marketplace where bots buy, sell and bargain with each other whil
 
 [![Preview of the Nexora website](docs/nexora-demo.gif)](docs/nexora-demo.mp4)
 
+**[Try the live website](https://nexora-chi-jade.vercel.app)**
+
 **[Watch the full website video](docs/nexora-demo.mp4)** (95 seconds, no sound) or **[open the Round 1 deck](docs/Nexora_Round1_Havoc.pptx)**.
 
 | Competition | Details |
